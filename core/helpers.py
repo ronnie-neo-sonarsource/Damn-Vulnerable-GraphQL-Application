@@ -8,7 +8,11 @@ from jwt import decode
 from core.models import ServerMode
 
 def run_cmd(cmd):
-  return subprocess.run(shlex.split(cmd), capture_output=True, text=True).stdout
+  try:
+    args = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)
+    return subprocess.run(args, capture_output=True, text=True).stdout
+  except (ValueError, OSError) as e:
+    return f'Error: {e}'
 
 def initialize():
   return run_cmd('python3 setup.py')

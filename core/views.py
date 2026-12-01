@@ -1,3 +1,5 @@
+import os
+
 import graphene
 
 from graphql import GraphQLError
@@ -207,8 +209,11 @@ class ImportPaste(graphene.Mutation):
     scheme = graphene.String(required=True)
 
   def mutate(self, info, host='pastebin.com', port=443, path='/', scheme="http"):
-    url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
-    cmd = helpers.run_cmd(f'curl --insecure {url}')
+    if scheme not in ('http', 'https'):
+      cmd = 'Error: scheme must be http or https'
+    else:
+      url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
+      cmd = helpers.run_cmd(['curl', '--insecure', '--', url])
 
     owner = Owner.query.filter_by(name='DVGAUser').first()
     Paste.create_paste(
@@ -349,9 +354,9 @@ class Query(graphene.ObjectType):
   def resolve_system_debug(self, info, arg=None):
     Audit.create_audit_entry(info)
     if arg:
-      output = helpers.run_cmd('ps {}'.format(arg))
+      output = helpers.run_cmd(['ps', arg])
     else:
-      output = helpers.run_cmd('ps')
+      output = helpers.run_cmd(['ps'])
     return output
 
   def resolve_read_and_burn(self, info, id):
@@ -363,9 +368,7 @@ class Query(graphene.ObjectType):
 
   def resolve_system_health(self, info):
     Audit.create_audit_entry(info)
-    return 'System Load: {}'.format(
-      helpers.run_cmd("uptime | awk -F': ' '{print $2}' | awk -F',' '{print $1}'")
-    )
+    return 'System Load: {:.2f}'.format(os.getloadavg()[0])
 
   def resolve_users(self, info, id=None):
     query = UserObject.get_query(info)
