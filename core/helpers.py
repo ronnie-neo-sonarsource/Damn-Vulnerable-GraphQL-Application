@@ -1,4 +1,6 @@
 import base64
+import shlex
+import subprocess
 import uuid
 import os
 from config import WEB_UPLOADDIR
@@ -6,7 +8,12 @@ from jwt import decode
 from core.models import ServerMode
 
 def run_cmd(cmd):
-  return os.popen(cmd).read()
+  try:
+    args = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)
+    result = subprocess.run(args, shell=False, capture_output=True, text=True)
+  except (ValueError, OSError) as e:
+    return f'Error: {e}'
+  return result.stdout
 
 def initialize():
   return run_cmd('python3 setup.py')
@@ -22,7 +29,11 @@ def get_identity(token):
 
 def save_file(filename, text):
   try:
-    f = open(WEB_UPLOADDIR + filename, 'w')
+    safe_filename = os.path.basename(filename)
+    full_path = os.path.join(WEB_UPLOADDIR, safe_filename)
+    if not os.path.abspath(full_path).startswith(os.path.abspath(WEB_UPLOADDIR) + os.sep):
+      raise ValueError('Invalid filename')
+    f = open(full_path, 'w')
     f.write(text)
     f.close()
   except Exception as e:

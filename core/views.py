@@ -1,3 +1,5 @@
+import os
+
 import graphene
 
 from graphql import GraphQLError
@@ -363,9 +365,7 @@ class Query(graphene.ObjectType):
 
   def resolve_system_health(self, info):
     Audit.create_audit_entry(info)
-    return 'System Load: {}'.format(
-      helpers.run_cmd("uptime | awk -F': ' '{print $2}' | awk -F',' '{print $1}'")
-    )
+    return 'System Load: {:.2f}'.format(os.getloadavg()[0])
 
   def resolve_users(self, info, id=None):
     query = UserObject.get_query(info)
