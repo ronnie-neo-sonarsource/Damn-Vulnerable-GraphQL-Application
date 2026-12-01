@@ -208,12 +208,27 @@ class ImportPaste(graphene.Mutation):
     path = graphene.String(required=True)
     scheme = graphene.String(required=True)
 
-  def mutate(self, info, host='pastebin.com', port=443, path='/', scheme="http"):
+  def mutate(self, info, host='pastebin.com', port=None, path='/', scheme="http"):
+    if port is None:
+      port = 443 if scheme == 'https' else 80
+
     if scheme not in ('http', 'https'):
       cmd = 'Error: scheme must be http or https'
+    elif not security.is_port(port) or port == 0:
+      cmd = 'Error: invalid port'
+    elif not isinstance(path, str) or not path.startswith('/') or any(c in path for c in ('@', '\\')) or any(c.isspace() for c in path):
+      cmd = 'Error: invalid path'
     else:
-      url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
-      cmd = helpers.run_cmd(['curl', '--insecure', '--', url])
+      ip = security.resolve_public_host(host, port)
+      if ip is None:
+        cmd = 'Error: host is not allowed'
+      else:
+        url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
+        ip_for_resolve = f'[{ip}]' if ':' in ip else ip
+        cmd = helpers.run_cmd([
+          'curl', '--globoff', '--proto', '=http,https', '--max-redirs', '0',
+          '--resolve', f'{host}:{port}:{ip_for_resolve}', '--', url
+        ])
 
     owner = Owner.query.filter_by(name='DVGAUser').first()
     Paste.create_paste(
