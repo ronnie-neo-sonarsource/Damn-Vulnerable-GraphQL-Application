@@ -223,11 +223,12 @@ class ImportPaste(graphene.Mutation):
       if ip is None:
         cmd = 'Error: host is not allowed'
       else:
-        url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
+        host_for_url = security.url_host(host)
+        url = security.strip_dangerous_characters(f"{scheme}://{host_for_url}:{port}{path}")
         ip_for_resolve = f'[{ip}]' if ':' in ip else ip
         cmd = helpers.run_cmd([
           'curl', '--globoff', '--proto', '=http,https', '--max-redirs', '0',
-          '--resolve', f'{host}:{port}:{ip_for_resolve}', '--', url
+          '--resolve', f'{host_for_url}:{port}:{ip_for_resolve}', '--', url
         ])
 
     owner = Owner.query.filter_by(name='DVGAUser').first()

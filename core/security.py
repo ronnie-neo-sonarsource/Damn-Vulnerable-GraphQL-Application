@@ -71,7 +71,7 @@ def resolve_public_host(host, port):
     return None
 
   try:
-    addrinfo = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    addrinfo = socket.getaddrinfo(candidate, port, proto=socket.IPPROTO_TCP)
   except (OSError, ValueError):
     return None
 
@@ -85,6 +85,17 @@ def resolve_public_host(host, port):
   # All resolved addresses were validated above; return the first one.
   first_addr = addrinfo[0][4][0]
   return _validated_ip(first_addr)
+
+def url_host(host):
+  # Return the host in the form used inside URLs and curl --resolve entries:
+  # IPv6 literals are wrapped in brackets, everything else is unchanged.
+  candidate = host[1:-1] if host.startswith('[') and host.endswith(']') else host
+  try:
+    if isinstance(ipaddress.ip_address(candidate), ipaddress.IPv6Address):
+      return f'[{candidate}]'
+  except ValueError:
+    pass
+  return candidate
 
 def allowed_cmds(cmd):
   if helpers.is_level_easy():
