@@ -1,3 +1,5 @@
+import os
+
 import graphene
 
 from graphql import GraphQLError
@@ -206,9 +208,28 @@ class ImportPaste(graphene.Mutation):
     path = graphene.String(required=True)
     scheme = graphene.String(required=True)
 
-  def mutate(self, info, host='pastebin.com', port=443, path='/', scheme="http"):
-    url = security.strip_dangerous_characters(f"{scheme}://{host}:{port}{path}")
-    cmd = helpers.run_cmd(f'curl --insecure {url}')
+  def mutate(self, info, host='pastebin.com', port=None, path='/', scheme="http"):
+    if port is None:
+      port = 443 if scheme == 'https' else 80
+
+    if scheme not in ('http', 'https'):
+      cmd = 'Error: scheme must be http or https'
+    elif not security.is_port(port) or port == 0:
+      cmd = 'Error: invalid port'
+    elif not isinstance(path, str) or not path.startswith('/') or any(c in path for c in ('@', '\\')) or any(c.isspace() for c in path):
+      cmd = 'Error: invalid path'
+    else:
+      ip = security.resolve_public_host(host, port)
+      if ip is None:
+        cmd = 'Error: host is not allowed'
+      else:
+        host_for_url = security.url_host(host)
+        url = security.strip_dangerous_characters(f"{scheme}://{host_for_url}:{port}{path}")
+        ip_for_resolve = f'[{ip}]' if ':' in ip else ip
+        cmd = helpers.run_cmd([
+          'curl', '--globoff', '--proto', '=http,https', '--max-redirs', '0',
+          '--resolve', f'{host_for_url}:{port}:{ip_for_resolve}', '--', url
+        ])
 
     owner = Owner.query.filter_by(name='DVGAUser').first()
     Paste.create_paste(
@@ -349,9 +370,9 @@ class Query(graphene.ObjectType):
   def resolve_system_debug(self, info, arg=None):
     Audit.create_audit_entry(info)
     if arg:
-      output = helpers.run_cmd('ps {}'.format(arg))
+      output = helpers.run_cmd(['ps', arg])
     else:
-      output = helpers.run_cmd('ps')
+      output = helpers.run_cmd(['ps'])
     return output
 
   def resolve_read_and_burn(self, info, id):
@@ -363,9 +384,7 @@ class Query(graphene.ObjectType):
 
   def resolve_system_health(self, info):
     Audit.create_audit_entry(info)
-    return 'System Load: {}'.format(
-      helpers.run_cmd("uptime | awk -F': ' '{print $2}' | awk -F',' '{print $1}'")
-    )
+    return 'System Load: {:.2f}'.format(os.getloadavg()[0])
 
   def resolve_users(self, info, id=None):
     query = UserObject.get_query(info)

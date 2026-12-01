@@ -1,9 +1,13 @@
 import config
 import random
 import ipaddress
+import re
+import socket
 import time
 
 from core import helpers
+
+_HOSTNAME_CHARSET_RE = re.compile(r'^[A-Za-z0-9.\-:]+$')
 
 def simulate_load():
   loads = [200, 300, 400, 500]
@@ -29,6 +33,69 @@ def is_port(port):
     if port >= 0 and port <= 65535:
       return True
   return False
+
+def _validated_ip(addr):
+  # Strip IPv6 zone/scope id (e.g. fe80::1%eth0) before parsing.
+  addr = addr.split('%', 1)[0]
+  try:
+    ip = ipaddress.ip_address(addr)
+  except ValueError:
+    return None
+
+  # Unwrap IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) so the embedded
+  # IPv4 address is actually checked against the private/reserved ranges.
+  if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+    ip = ip.ipv4_mapped
+
+  if (
+    ip.is_private
+    or ip.is_loopback
+    or ip.is_link_local
+    or ip.is_multicast
+    or ip.is_reserved
+    or ip.is_unspecified
+    or not ip.is_global
+  ):
+    return None
+
+  return str(ip)
+
+def resolve_public_host(host, port):
+  if not host or not isinstance(host, str):
+    return None
+
+  # Allow IPv6 literals wrapped in brackets, e.g. "[::1]".
+  candidate = host[1:-1] if host.startswith('[') and host.endswith(']') else host
+
+  if not _HOSTNAME_CHARSET_RE.match(candidate):
+    return None
+
+  try:
+    addrinfo = socket.getaddrinfo(candidate, port, proto=socket.IPPROTO_TCP)
+  except (OSError, ValueError):
+    return None
+
+  if not addrinfo:
+    return None
+
+  for entry in addrinfo:
+    if _validated_ip(entry[4][0]) is None:
+      return None
+
+  # All resolved addresses were validated above; return the first one.
+  first_addr = addrinfo[0][4][0]
+  return _validated_ip(first_addr)
+
+def url_host(host):
+  # Return the host in the form used inside URLs and curl --resolve entries:
+  # IPv6 literals are wrapped in brackets, everything else is unchanged.
+  candidate = host[1:-1] if host.startswith('[') and host.endswith(']') else host
+  try:
+    if isinstance(ipaddress.ip_address(candidate), ipaddress.IPv6Address):
+      return f'[{candidate}]'
+  except ValueError:
+    pass
+  return candidate
 
 def allowed_cmds(cmd):
   if helpers.is_level_easy():
